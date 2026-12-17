@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>AgentTrace | Flight Recorder for LLM Agents</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛰️</text></svg>"/>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+    :root {
+        --bg: #0b1021;
+        --card: #121a33;
+        --border: #26304f;
+        --ink: #e8edf8;
+        --ink-2: #a3aecb;
+        --ink-3: #6b779a;
+        --accent: #f97316;
+        --accent-soft: rgba(249,115,22,.16);
+        --amber: #fbbf24;
+        --amber-soft: rgba(251,191,36,.12);
+        --red: #f87171;
+        --blue: #60a5fa;
+        --purple: #c084fc;
+        --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; }
+    h1, h2, h3 { font-family: "Chakra Petch", sans-serif; }
+    .mono { font-family: "Fira Code", monospace; }
+
+    header {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 16px 24px; background: rgba(11,16,33,.85); backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10;
+    }
+    header .logo { font-family: "Chakra Petch"; font-weight: 700; font-size: 20px; color: var(--accent); }
+    header .links { display: flex; gap: 16px; align-items: center; }
+    header a { color: var(--ink-2); text-decoration: none; font-size: 13px; font-family: "Fira Code"; }
+    header a:hover { color: var(--accent); }
+    .badge { font-family: "Fira Code"; font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 1px solid; letter-spacing: .04em; }
+    .badge.demo { color: var(--amber); background: var(--amber-soft); border-color: rgba(251,191,36,.4); }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 28px 24px 64px; display: flex; flex-direction: column; gap: 20px; }
+
+    .hero { text-align: center; padding: 12px 16px 0; }
+    .hero h1 { font-size: clamp(26px, 4.5vw, 40px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 10px; }
+    .hero h1 em { font-style: normal; color: var(--accent); }
+    .hero p { max-width: 640px; margin: 0 auto; color: var(--ink-2); font-size: 15.5px; }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+    .runbox { display: flex; gap: 10px; flex-wrap: wrap; }
+    .runbox input {
+        flex: 1; min-width: 240px; border: 1px solid var(--border); border-radius: 8px;
+        padding: 11px 14px; font: inherit; background: #0e1530; color: var(--ink);
+    }
+    .runbox input:focus { outline: none; border-color: var(--accent); }
+    button.primary {
+        background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px;
+        font: 600 14px "Chakra Petch"; cursor: pointer;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.primary:disabled { opacity: .6; cursor: wait; }
+    button.ghost {
+        font: 12px "Fira Code"; padding: 5px 12px; border-radius: 999px;
+        border: 1px solid var(--border); background: #121a33; color: var(--ink-3); cursor: pointer;
+    }
+    button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+    .examples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .examples button {
+        font: 12px "Fira Code"; padding: 4px 10px; border-radius: 999px;
+        border: 1px solid var(--border); background: #121a33; color: var(--ink-2); cursor: pointer;
+    }
+    .examples button:hover { border-color: var(--accent); color: var(--accent); }
+
+    .layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+    /* Trace list */
+    .trace-item {
+        border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; cursor: pointer;
+        margin-bottom: 10px; background: #121a33; transition: border-color .15s;
+    }
+    .trace-item:hover { border-color: var(--accent); }
+    .trace-item.active { border-color: var(--accent); background: rgba(249,115,22,.08); }
+    .trace-item .t-name { font-family: "Chakra Petch"; font-size: 14px; font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+    .trace-item .t-meta { display: flex; gap: 10px; flex-wrap: wrap; font: 11px "Fira Code"; color: var(--ink-3); }
+    .status-chip { font-family: "Fira Code"; font-size: 10px; padding: 1px 8px; border-radius: 999px; text-transform: uppercase; }
+    .status-completed { background: rgba(52,211,153,.15); color: #34d399; }
+    .status-failed { background: rgba(248,113,113,.15); color: var(--red); }
+    .status-running { background: var(--amber-soft); color: var(--amber); }
+
+    /* Timeline */
+    .totals { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 16px; }
+    .chip { font-family: "Fira Code"; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: #0e1530; }
+    .chip b { color: var(--accent); font-weight: 600; }
+
+    .stepline { border-left: 2px solid var(--border); margin-left: 14px; padding-left: 0; }
+    .step-row { position: relative; padding: 0 0 14px 24px; }
+    .step-dot {
+        position: absolute; left: -8px; top: 8px; width: 14px; height: 14px; border-radius: 999px;
+        border: 3px solid #0b1021; box-shadow: 0 0 0 1px var(--border);
+    }
+    .step-card { border: 1px solid var(--border); border-radius: 10px; background: #121a33; overflow: hidden; }
+    .step-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; flex-wrap: wrap; }
+    .step-head:hover { background: #0e1530; }
+    .type-chip { font-family: "Fira Code"; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; }
+    .type-llm_call { background: rgba(52,211,153,.12); color: #34d399; border: 1px solid rgba(52,211,153,.35); }
+    .type-tool_call { background: rgba(96,165,250,.12); color: var(--blue); border: 1px solid rgba(96,165,250,.35); }
+    .type-decision { background: rgba(192,132,252,.12); color: var(--purple); border: 1px solid rgba(192,132,252,.35); }
+    .type-thinking { background: rgba(251,191,36,.12); color: #fbbf24; border: 1px solid rgba(251,191,36,.35); }
+    .type-final { background: rgba(148,163,184,.12); color: #94a3b8; border: 1px solid rgba(148,163,184,.35); }
+    .step-name { font-family: "Chakra Petch"; font-size: 14px; font-weight: 600; }
+    .step-model { font: 11px "Fira Code"; color: var(--ink-3); }
+    .step-stats { margin-left: auto; display: flex; gap: 10px; font: 11.5px "Fira Code"; color: var(--ink-2); align-items: center; }
+    .err { color: var(--red); font-weight: 600; }
+    .lat-bar-wrap { width: 110px; height: 6px; background: #1b2440; border-radius: 4px; overflow: hidden; }
+    .lat-bar { height: 100%; background: var(--accent); border-radius: 4px; min-width: 2px; }
+    .step-body { display: none; border-top: 1px dashed var(--border); padding: 12px 14px; }
+    .step-card.open .step-body { display: block; }
+    .io-label { font: 10.5px "Fira Code"; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); margin: 8px 0 4px; }
+    .io-pre {
+        background: #0e1530; border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+        font: 12px "Fira Code"; white-space: pre-wrap; word-break: break-word; color: var(--ink-2);
+        max-height: 260px; overflow-y: auto;
+    }
+    .empty { color: var(--ink-3); font-size: 13.5px; padding: 26px 0; text-align: center; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .card-head h2 { font-size: 16px; }
+
+    footer { text-align: center; color: var(--ink-3); font-size: 12px; padding: 24px; border-top: 1px solid var(--border); }
+    footer a { color: var(--accent); text-decoration: none; }
+
+    /* --- dynamics --- */
+    @keyframes riseIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    main > * { animation: riseIn .45s ease both; }
+    main > *:nth-child(2) { animation-delay: .07s; }
+    main > *:nth-child(3) { animation-delay: .14s; }
+    main > *:nth-child(4) { animation-delay: .21s; }
+    main > *:nth-child(5) { animation-delay: .28s; }
+
+    .card { transition: transform .18s ease, box-shadow .18s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+    button.primary { color: #0b1021; font-weight: 700; box-shadow: 0 0 18px rgba(249,115,22,.35); }
+    .badge.demo { color: var(--amber); }
+
+    /* --- auth & workspace --- */
+    .modal-overlay {
+        position: fixed; inset: 0; background: rgba(5,8,18,.7); backdrop-filter: blur(4px);
+        display: none; align-items: center; justify-content: center; z-index: 50;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal { width: min(380px, 92vw); background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: 22px; animation: riseIn .3s ease both; }
+    .modal h2 { font-size: 18px; margin-bottom: 4px; }
+    .modal .sub { color: var(--ink-3); font-size: 13px; margin-bottom: 14px; }
+    .modal input {
+        width: 100%; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px;
+        padding: 10px 12px; font: inherit; background: #0e1530; color: var(--ink);
+    }
+    .modal input:focus { outline: none; border-color: var(--accent); }
+    .auth-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .auth-tabs button.on { border-color: var(--accent); color: var(--accent); }
+    .form-err { color: var(--red); font: 12px "Fira Code"; min-height: 16px; margin-bottom: 8px; }
+    .modal-actions { display: flex; justify-content: space-between; align-items: center; }
+
+    .user-chip { font: 12px "Fira Code"; color: var(--ink-2); }
+    select.proj {
+        border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+        background: #0e1530; color: var(--ink); font: 12.5px "Fira Code";
+    }
+    select.proj:focus { outline: none; border-color: var(--accent); }
+    .ws-grid { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ws-grid input {
+        border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+        font: 13px "Fira Code"; background: #0e1530; color: var(--ink);
+    }
+    .ws-grid input:focus { outline: none; border-color: var(--accent); }
+    .key-row { display: flex; align-items: center; gap: 10px; padding: 8px 0;
+        border-bottom: 1px dashed var(--border); font: 12.5px "Fira Code"; color: var(--ink-2); }
+    .key-row:last-child { border-bottom: 0; }
+    .key-row .k-label { color: var(--ink); }
+    .key-row .k-date { color: var(--ink-3); margin-left: auto; }
+    .key-reveal {
+        background: var(--accent-soft); border: 1px solid rgba(249,115,22,.4); border-radius: 8px;
+        padding: 10px 12px; margin-top: 10px; font: 12.5px "Fira Code"; color: var(--accent);
+        display: flex; gap: 10px; align-items: center; flex-wrap: wrap; word-break: break-all;
+    }
+</style>
+</head>
+<body>
+<header>
+    <span class="logo">🛰️ AgentTrace</span>
+    <div class="links">
+        <span class="badge demo" id="mode-badge" style="display:none;">DEMO MODE</span>
+        <a href="https://github.com/MeAkash77/AgentTrace-Agent-Tracing-Replay-Evaluation-Regression-Platform">GitHub</a>
+        <a href="/docs">API</a>
+        <span class="user-chip" id="user-chip" style="display:none;"></span>
+        <button class="ghost" id="login-btn">Log in</button>
+        <button class="ghost" id="logout-btn" style="display:none;">Log out</button>
+    </div>
+</header>
+
+<main>
+    <section class="hero">
+        <h1>A <em>flight recorder</em> for LLM agents.</h1>
+        <p>Wrap any agent loop with AgentTrace and every LLM call, tool call and decision is recorded — tokens, cost, latency, inputs and outputs — then replayed as a timeline you can actually debug.</p>
+    </section>
+
+    <div class="card">
+        <div class="runbox">
+            <input id="question" placeholder="Ask the demo research agent anything — it will plan, search, and synthesize while being traced..."/>
+            <button class="primary" id="run-btn">Run traced agent</button>
+        </div>
+        <div class="examples">
+            <button data-q="How does RAG work and when does it fail?">RAG failure modes</button>
+            <button data-q="SQL vs NoSQL for a startup">SQL vs NoSQL</button>
+            <button data-q="How to handle class imbalance in fraud detection?">class imbalance</button>
+        </div>
+    </div>
+
+    <div class="card" id="workspace" style="display:none;">
+        <div class="card-head">
+            <h2>Workspace</h2>
+            <div class="ws-grid">
+                <select class="proj" id="project-select"></select>
+                <button class="ghost" id="new-project-btn">+ New project</button>
+            </div>
+        </div>
+        <div class="ws-grid" style="margin-bottom:8px;">
+            <label style="font:12px 'Fira Code';color:var(--ink-3);">retention</label>
+            <input id="retention-input" placeholder="days (blank = keep forever)" size="22"/>
+            <button class="ghost" id="retention-save">Save</button>
+            <span style="flex:1;"></span>
+            <input id="key-label" placeholder="key label" size="12"/>
+            <button class="ghost" id="mint-key-btn">Mint ingest key</button>
+        </div>
+        <div id="key-list"><div class="empty">No ingest keys yet — mint one to send traces here.</div></div>
+        <div class="key-reveal" id="key-reveal" style="display:none;"></div>
+    </div>
+
+    <div class="layout">
+        <div class="card">
+            <div class="card-head">
+                <h2 id="traces-title">Traces</h2>
+                <button class="ghost" id="reset-btn">Clear data</button>
+            </div>
+            <div id="trace-list"><div class="empty">No traces yet — run the agent above.</div></div>
+        </div>
+
+        <div class="card">
+            <div class="card-head">
+                <h2 id="detail-title">Timeline</h2>
+                <span class="status-chip" id="detail-status" style="display:none;"></span>
+            </div>
+            <div class="totals" id="detail-totals"></div>
+            <div id="timeline"><div class="empty">Select a trace to replay it.</div></div>
+        </div>
+    </div>
+</main>
+
+<div class="modal-overlay" id="auth-modal">
+    <div class="modal">
+        <h2 id="auth-title">Welcome back</h2>
+        <div class="sub">Accounts scope traces to your own projects and ingest keys.</div>
+        <div class="auth-tabs">
+            <button class="ghost on" id="tab-login">Log in</button>
+            <button class="ghost" id="tab-signup">Sign up</button>
+        </div>
+        <input id="auth-email" type="email" placeholder="email" autocomplete="email"/>
+        <input id="auth-password" type="password" placeholder="password (8+ chars)" autocomplete="current-password"/>
+        <div class="form-err" id="auth-err"></div>
+        <div class="modal-actions">
+            <button class="ghost" id="auth-cancel">Cancel</button>
+            <button class="primary" id="auth-submit">Log in</button>
+        </div>
+    </div>
+</div>
+
+<footer>AgentTrace — see what your agent actually did. · <a href="https://github.com/MeAkash77/AgentTrace-Agent-Tracing-Replay-Evaluation-Regression-Platform">Source on GitHub</a></footer>
+
+<script>
+    const $ = id => document.getElementById(id);
+    const usd = v => '$' + (v < 0.01 ? v.toFixed(6) : v.toFixed(4));
+    let selected = null;
+
+    // --- auth & project state ---
+    let token = localStorage.getItem('at_token');
+    let email = localStorage.getItem('at_email');
+    let project = null;   // null = public demo (legacy) traces
+
+    const authHdrs = () => token ? { 'Authorization': 'Bearer ' + token } : {};
+    const tracesUrl = () => '/api/traces' + (project ? '?project=' + project : '');
+
+    fetch('/api/health').then(r => r.json()).then(h => {
+        if (h.mock) $('mode-badge').style.display = '';
+    }).catch(() => {});
+
+    function esc(s) {
+        const d = document.createElement('div');
+        d.textContent = s ?? '';
+        return d.innerHTML;
+    }
+    function el(html) {
+        const t = document.createElement('template');
+        t.innerHTML = html.trim();
+        return t.content.firstElementChild;
+    }
+
+    async function loadList() {
+        const traces = await fetch(tracesUrl(), { headers: authHdrs() }).then(r => r.json());
+        const list = $('trace-list');
+        list.innerHTML = '';
+        if (!traces.length) {
+            list.innerHTML = '<div class="empty">No traces yet — run the agent above.</div>';
+            return;
+        }
+        traces.forEach(t => {
+            const item = el(`
+              <div class="trace-item ${t.id === selected ? 'active' : ''}">
+                <div class="t-name">${esc(t.name)}</div>
+                <div class="t-meta">
+                  <span class="status-chip status-${t.status}">${t.status}</span>
+                  <span>${t.steps} steps</span>
+                  <span>${t.tokens} tok</span>
+                  <span>${usd(t.cost)}</span>
+                  <span>${(t.latency_ms / 1000).toFixed(1)}s</span>
+                  ${t.errors ? `<span class="err">${t.errors} error</span>` : ''}
+                </div>
+              </div>`);
+            item.addEventListener('click', () => { selected = t.id; loadList(); loadDetail(t.id); });
+            list.appendChild(item);
+        });
+    }
+
+    async function loadDetail(id) {
+        const t = await fetch('/api/traces/' + id, { headers: authHdrs() }).then(r => r.json());
+        $('detail-title').textContent = t.name;
+        const st = $('detail-status');
+        st.textContent = t.status;
+        st.className = 'status-chip status-' + t.status;
+        st.style.display = '';
+        $('detail-totals').innerHTML = `
+            <span class="chip"><b>${t.steps}</b> steps</span>
+            <span class="chip"><b>${t.tokens}</b> tokens</span>
+            <span class="chip"><b>${usd(t.cost)}</b> total cost</span>
+            <span class="chip"><b>${(t.latency_ms / 1000).toFixed(2)}s</b> agent time</span>`;
+
+        const maxLat = Math.max(...t.trace_steps.map(s => s.latency_ms), 1);
+        const tl = $('timeline');
+        tl.innerHTML = '';
+        const line = el('<div class="stepline"></div>');
+        t.trace_steps.forEach(s => {
+            const dotColor = s.status === 'error' ? 'var(--red)'
+                : { llm_call: '#34d399', tool_call: 'var(--blue)', decision: 'var(--purple)', thinking: '#fbbf24', final: '#94a3b8' }[s.type] || 'var(--ink-3)';
+            const row = el(`
+              <div class="step-row">
+                <span class="step-dot" style="background:${dotColor}"></span>
+                <div class="step-card">
+                  <div class="step-head">
+                    <span class="type-chip type-${s.type}">${s.type}</span>
+                    <span class="step-name">${esc(s.name)}</span>
+                    ${s.model ? `<span class="step-model">${s.model}</span>` : ''}
+                    <div class="step-stats">
+                      ${s.status === 'error' ? '<span class="err">ERROR</span>' : ''}
+                      ${s.tokens_in + s.tokens_out ? `<span>${s.tokens_in + s.tokens_out} tok</span>` : ''}
+                      ${s.cost ? `<span>${usd(s.cost)}</span>` : ''}
+                      <span>${s.latency_ms} ms</span>
+                      <div class="lat-bar-wrap"><div class="lat-bar" style="width:${Math.max(s.latency_ms / maxLat * 100, 2)}%"></div></div>
+                    </div>
+                  </div>
+                  <div class="step-body">
+                    ${s.input ? `<div class="io-label">Input</div><div class="io-pre">${esc(s.input)}</div>` : ''}
+                    ${s.output ? `<div class="io-label">Output</div><div class="io-pre">${esc(s.output)}</div>` : ''}
+                    ${!s.input && !s.output ? '<div class="empty">No recorded payload.</div>' : ''}
+                  </div>
+                </div>
+              </div>`);
+            row.querySelector('.step-head').addEventListener('click', () =>
+                row.querySelector('.step-card').classList.toggle('open'));
+            line.appendChild(row);
+        });
+        tl.appendChild(line);
+    }
+
+    document.querySelectorAll('.examples button').forEach(b =>
+        b.addEventListener('click', () => { $('question').value = b.dataset.q; })
+    );
+
+    const btn = $('run-btn');
+    btn.addEventListener('click', async () => {
+        const q = $('question').value.trim();
+        if (!q) return;
+        btn.disabled = true;
+        btn.textContent = 'Agent running…';
+        try {
+            const r = await fetch('/api/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: q }),
+            }).then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); });
+            selected = r.trace_id;
+            await loadList();
+            await loadDetail(r.trace_id);
+        } catch (err) {
+            $('timeline').innerHTML = `<div class="empty">Run failed: ${esc(err.message)} — is the backend running?</div>`;
+        }
+        btn.disabled = false;
+        btn.textContent = 'Run traced agent';
+    });
+    $('question').addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
+
+    function clearDetail() {
+        selected = null;
+        $('detail-title').textContent = 'Timeline';
+        $('detail-status').style.display = 'none';
+        $('detail-totals').innerHTML = '';
+        $('timeline').innerHTML = '<div class="empty">Select a trace to replay it.</div>';
+    }
+
+    $('reset-btn').addEventListener('click', async () => {
+        await fetch('/api/reset', { method: 'POST' });
+        clearDetail();
+        loadList();
+    });
+
+    // --- auth ---
+    let authMode = 'login';
+
+    function setAuthMode(mode) {
+        authMode = mode;
+        $('tab-login').classList.toggle('on', mode === 'login');
+        $('tab-signup').classList.toggle('on', mode === 'signup');
+        $('auth-title').textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+        $('auth-submit').textContent = mode === 'login' ? 'Log in' : 'Sign up';
+        $('auth-err').textContent = '';
+    }
+    $('tab-login').addEventListener('click', () => setAuthMode('login'));
+    $('tab-signup').addEventListener('click', () => setAuthMode('signup'));
+    $('login-btn').addEventListener('click', () => { setAuthMode('login'); $('auth-modal').classList.add('open'); $('auth-email').focus(); });
+    $('auth-cancel').addEventListener('click', () => $('auth-modal').classList.remove('open'));
+    $('auth-password').addEventListener('keydown', e => { if (e.key === 'Enter') $('auth-submit').click(); });
+
+    $('auth-submit').addEventListener('click', async () => {
+        try {
+            const r = await fetch('/api/auth/' + authMode, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: $('auth-email').value.trim(), password: $('auth-password').value }),
+            });
+            const body = await r.json();
+            if (!r.ok) throw new Error(body.detail?.[0]?.msg || body.detail || 'HTTP ' + r.status);
+            token = body.token; email = body.email;
+            localStorage.setItem('at_token', token);
+            localStorage.setItem('at_email', email);
+            $('auth-modal').classList.remove('open');
+            $('auth-password').value = '';
+            await enterWorkspace();
+        } catch (err) {
+            $('auth-err').textContent = err.message;
+        }
+    });
+
+    $('logout-btn').addEventListener('click', () => {
+        token = email = project = null;
+        localStorage.removeItem('at_token');
+        localStorage.removeItem('at_email');
+        renderSession();
+        clearDetail();
+        loadList();
+    });
+
+    function renderSession() {
+        $('user-chip').textContent = email || '';
+        $('user-chip').style.display = token ? '' : 'none';
+        $('logout-btn').style.display = token ? '' : 'none';
+        $('login-btn').style.display = token ? 'none' : '';
+        $('workspace').style.display = token ? '' : 'none';
+        $('reset-btn').style.display = project ? 'none' : '';
+        $('traces-title').textContent = project ? 'Project traces' : 'Traces';
+    }
+
+    // --- workspace: projects & ingest keys ---
+    let projects = [];
+
+    async function enterWorkspace() {
+        const r = await fetch('/api/projects', { headers: authHdrs() });
+        if (r.status === 401) { $('logout-btn').click(); return; }   // expired token
+        projects = await r.json();
+        if (!projects.find(p => p.id === project)) project = projects[0]?.id || null;
+        const sel = $('project-select');
+        sel.innerHTML = '';
+        projects.forEach(p => {
+            const o = document.createElement('option');
+            o.value = p.id; o.textContent = p.name; o.selected = p.id === project;
+            sel.appendChild(o);
+        });
+        $('retention-input').value = projects.find(p => p.id === project)?.retention_days ?? '';
+        $('key-reveal').style.display = 'none';
+        renderSession();
+        clearDetail();
+        await Promise.all([loadList(), loadKeys()]);
+    }
+
+    $('project-select').addEventListener('change', () => { project = $('project-select').value; enterWorkspace(); });
+
+    $('new-project-btn').addEventListener('click', async () => {
+        const name = prompt('Project name:');
+        if (!name?.trim()) return;
+        const r = await fetch('/api/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHdrs() },
+            body: JSON.stringify({ name: name.trim() }),
+        });
+        project = (await r.json()).id;
+        enterWorkspace();
+    });
+
+    $('retention-save').addEventListener('click', async () => {
+        const v = $('retention-input').value.trim();
+        await fetch('/api/projects/' + project, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', ...authHdrs() },
+            body: JSON.stringify({ retention_days: v ? parseInt(v, 10) : null }),
+        });
+        enterWorkspace();
+    });
+
+    async function loadKeys() {
+        const keys = await fetch(`/api/projects/${project}/keys`, { headers: authHdrs() }).then(r => r.json());
+        const list = $('key-list');
+        list.innerHTML = '';
+        if (!keys.length) {
+            list.innerHTML = '<div class="empty">No ingest keys yet — mint one to send traces here.</div>';
+            return;
+        }
+        keys.forEach(k => {
+            const row = el(`
+              <div class="key-row">
+                <span class="k-label">${esc(k.label || k.id)}</span>
+                <span>${esc(k.id)}</span>
+                <span class="k-date">${new Date(k.created * 1000).toLocaleDateString()}</span>
+                <button class="ghost">Revoke</button>
+              </div>`);
+            row.querySelector('button').addEventListener('click', async () => {
+                await fetch(`/api/projects/${project}/keys/${k.id}`, { method: 'DELETE', headers: authHdrs() });
+                loadKeys();
+            });
+            list.appendChild(row);
+        });
+    }
+
+    $('mint-key-btn').addEventListener('click', async () => {
+        const r = await fetch(`/api/projects/${project}/keys`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHdrs() },
+            body: JSON.stringify({ label: $('key-label').value.trim() }),
+        });
+        const { key } = await r.json();
+        $('key-label').value = '';
+        const reveal = $('key-reveal');
+        reveal.style.display = '';
+        reveal.innerHTML = '';
+        reveal.append('Copy it now — shown only once: ', el(`<b>${esc(key)}</b>`));
+        const copy = el('<button class="ghost">Copy</button>');
+        copy.addEventListener('click', () => navigator.clipboard.writeText(key));
+        reveal.appendChild(copy);
+        loadKeys();
+    });
+
+    renderSession();
+    if (token) enterWorkspace(); else loadList();
+</script>
+</body>
+</html>
